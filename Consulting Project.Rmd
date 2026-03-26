@@ -1,0 +1,388 @@
+---
+title: "Consulting Project"
+subtitle: "Returns, Risk, and Retirement Growth"
+author: "Rachel Anderson"
+date: "`r Sys.Date()`"
+output: 
+  html_document:
+    theme: journal
+    code_folding: hide
+runtime: shiny
+---
+
+```{r setup, message=FALSE,warning=FALSE,echo=FALSE}
+library(DT)
+library(tidyverse)
+library(quantmod)
+library(shiny)
+library(PerformanceAnalytics)
+
+invisible(getSymbols(c("CPIAUCSL", "FEDFUNDS", "SP500"), src = "FRED"))
+```
+
+## Overview
+
+This project looks at how five mutual funds have performed compared to the S&P 500 over time. It uses real market data to analyze returns, risk, and long-term growth, and tests whether the differences in returns between investments are statistically significant.
+
+The analysis section focuses on the data and statistical results, while the second section applies those ideas through a retirement calculator to show how investing decisions impact long-term financial outcomes.
+
+## Project Sections {.tabset}
+
+### 📊 Statistical Analysis
+
+#### Executive Summary
+
+  This analysis compares the historical performance of five mutual funds to the S&P 500 using monthly returns. The goal is to see whether differences in returns actually exist and how those differences affect long-term investment growth.
+
+  The results show that while the funds generally move with the market, differences in growth and variability still appear over time. An ANOVA test is used to determine whether those differences are statistically significant. To connect the analysis to real-world decision making, the project also includes a retirement calculator that shows how these ideas apply to long-term investing.
+
+#### Investments Included 
+
+The following table identifies each investment included in the analysis.
+
+```{r message=FALSE, warning=FALSE}
+symbols <- c("VFIAX", "VTSAX", "VWELX", "AGTHX", "FCNTX", "^GSPC")
+invisible(getSymbols(symbols, src = "yahoo", from = "2015-01-01"))
+```
+
+```{r}
+prices <- na.omit(merge(
+  Ad(VFIAX),
+  Ad(VTSAX),
+  Ad(VWELX),
+  Ad(AGTHX),
+  Ad(FCNTX),
+  Ad(GSPC)
+))
+
+colnames(prices) <- c("VFIAX", "VTSAX", "VWELX", "AGTHX", "FCNTX", "SP500")
+
+monthly_prices <- apply.monthly(prices, last)
+monthly_returns <- na.omit(Return.calculate(monthly_prices, method = "log"))
+```
+
+```{r}
+fund_info <- data.frame(
+  Ticker = c("VFIAX", "VTSAX", "VWELX", "AGTHX", "FCNTX", "SP500"),
+  Fund_Name = c(
+    "Vanguard 500 Index Fund",
+    "Vanguard Total Stock Market Index Fund",
+    "Vanguard Wellington Fund",
+    "American Funds Growth Fund of America",
+    "Fidelity Contrafund",
+    "S&P 500 Index"
+  ),
+  Description = c(
+    "Tracks the S&P 500 and represents large U.S. companies",
+    "Tracks the total U.S. stock market, including large-, mid-, and small-cap stocks",
+    "Balanced fund that invests in both stocks and bonds",
+    "Actively managed growth fund focused on large U.S. companies",
+    "Actively managed fund focused on large-cap growth stocks",
+    "Benchmark index of 500 large U.S. companies"
+  )
+)
+
+datatable(fund_info, options = list(dom = "t", pageLength = 6))
+```
+
+#### Growth of $10,000
+
+The chart below shows how a hypothetical $10,000 investment would have grown over time in each fund and in the S&P 500. It uses historical data from 2015 to the present and assumes reinvestment of returns.
+
+```{r}
+growth <- 10000 * exp(cumsum(monthly_returns))
+growth_df <- data.frame(date = index(growth), coredata(growth))
+
+growth_long <- growth_df %>%
+  pivot_longer(-date, names_to = "Fund", values_to = "Value") %>%
+  mutate(line_size = ifelse(Fund == "SP500", 1.5, 0.7))
+
+ggplot(growth_long, aes(x = date, y = Value, color = Fund, linewidth = line_size)) +
+  geom_line() +
+  scale_linewidth_identity() +
+  labs(
+    title = "Growth of a $10,000 Investment Across Selected Funds (2015–Present)",
+    subtitle = "Portfolio growth based on monthly log returns",
+    x = "Year",
+    y = "Portfolio Value ($)",
+    color = "Investment"
+  ) +
+  theme_minimal()
+```
+
+ This chart shows that all six investments generally move in the same direction because they are driven by overall market conditions. However, their long-term growth paths are not identical. Small differences in returns build up over time, leading to noticeable differences in ending value. 
+
+  This matters in retirement planning because compounding can turn small performance differences into meaningful changes in long-term wealth.
+  
+#### Research Question
+
+Do the average monthly returns of selected mutual funds differ significantly from the S&P 500?
+
+#### Hypotheses
+
+$$
+H_0: \mu_{VFIAX} = \mu_{VTSAX} = \mu_{VWELX} = \mu_{AGTHX} = \mu_{FCNTX} = \mu_{SP500}
+$$
+
+$$
+H_a: \text{At least one mean monthly return is different}
+$$
+
+$$
+\alpha = 0.05
+$$
+
+  In simple terms, the null hypothesis assumes that all of the investments have the same average monthly return. The alternative hypothesis suggests that at least one investment performs differently from the others.
+
+  This helps determine whether the differences seen in the growth chart are actually meaningful or just due to normal market fluctuations. If the returns are not significantly different, it suggests that the funds perform similarly over time, even if they appear different visually.
+  
+#### Summary Statistics 
+```{r}
+return_summary <- as.data.frame(
+  sapply(as.data.frame(monthly_returns), function(x) {
+    c(mean(x), median(x), sd(x), min(x), max(x))
+  })
+)
+
+colnames(return_summary) <- colnames(monthly_returns)
+rownames(return_summary) <- c("Mean", "Median", "SD", "Min", "Max")
+
+return_summary <- t(return_summary) %>%
+  as.data.frame()
+
+return_summary$Fund <- rownames(return_summary)
+
+return_summary <- return_summary %>%
+  select(Fund, everything()) %>%
+  mutate(across(-Fund, ~ round(., 4)))
+
+datatable(return_summary, options = list(pageLength = 6), rownames = FALSE)
+```
+
+This table summarizes the monthly performance of each fund. The mean and median show the typical return, while the standard deviation reflects how much returns vary over time, or risk. The minimum and maximum values show the best and worst months. Together, these metrics make it easier to compare both return and volatility across investments.
+
+#### Macroeconomic Context 
+
+To better understand the environment behind these returns, I include recent inflation data from FRED. Inflation affects interest rates, investor behavior, and overall market conditions.
+
+```{r}
+inflation <- data.frame(
+  date = index(CPIAUCSL),
+  cpi = as.numeric(CPIAUCSL)
+)
+
+inflation <- inflation %>%
+  mutate(inflation_rate = (cpi / lag(cpi, 12) - 1) * 100)
+
+recent_inflation <- tail(inflation, 5) %>%
+  drop_na(inflation_rate) %>%
+  mutate(inflation_rate = round(inflation_rate, 2))
+
+datatable(recent_inflation, options = list(dom = "t"), rownames = FALSE)
+```
+
+The table above shows recent year-over-year inflation rates. This provides economic context for market performance, as changes in inflation can impact interest rates, investor behavior, and overall market returns.
+
+Periods of higher inflation are often associated with increased market volatility, which helps explain some of the variation observed in the return distributions.
+
+#### Return Comparison Table
+
+The following table presents key return and risk measures in percentage form to make the differences across investments easier to compare.
+
+```{r growth_rates_table}
+return_stats <- data.frame(
+  Metric = c("Avg Monthly Return", "Annualized Return", "Standard Deviation"),
+  
+  VFIAX = c(
+    mean(monthly_returns$VFIAX),
+    exp(mean(monthly_returns$VFIAX) * 12) - 1,
+    sd(monthly_returns$VFIAX)
+  ),
+  
+  VTSAX = c(
+    mean(monthly_returns$VTSAX),
+    exp(mean(monthly_returns$VTSAX) * 12) - 1,
+    sd(monthly_returns$VTSAX)
+  ),
+  
+  VWELX = c(
+    mean(monthly_returns$VWELX),
+    exp(mean(monthly_returns$VWELX) * 12) - 1,
+    sd(monthly_returns$VWELX)
+  ),
+  
+  AGTHX = c(
+    mean(monthly_returns$AGTHX),
+    exp(mean(monthly_returns$AGTHX) * 12) - 1,
+    sd(monthly_returns$AGTHX)
+  ),
+  
+  FCNTX = c(
+    mean(monthly_returns$FCNTX),
+    exp(mean(monthly_returns$FCNTX) * 12) - 1,
+    sd(monthly_returns$FCNTX)
+  ),
+  
+  SP500 = c(
+    mean(monthly_returns$SP500),
+    exp(mean(monthly_returns$SP500) * 12) - 1,
+    sd(monthly_returns$SP500)
+  )
+)
+
+return_stats[,-1] <- lapply(return_stats[,-1], function(x) {
+  sprintf("%.2f%%", x * 100)
+})
+
+datatable(return_stats, options = list(dom = "t"), rownames = FALSE)
+```
+
+This table compares return and risk across the funds in percentage terms. Even though some funds show higher returns, those differences must be evaluated statistically to determine whether they are meaningful.
+
+#### Distribution of Monthly Returns 
+
+```{r}
+returns_df <- data.frame(date = index(monthly_returns), coredata(monthly_returns))
+
+returns_long <- returns_df %>%
+  pivot_longer(-date, names_to = "Fund", values_to = "Return")
+
+ggplot(returns_long, aes(x = Fund, y = Return, fill = Fund)) +
+  geom_boxplot() +
+  labs(
+    title = "Variation in Monthly Returns Across Investment Options",
+    subtitle = "Comparison of return spread and outliers across funds",
+    x = "Fund",
+    y = "Monthly Log Return"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none")
+``` 
+
+This boxplot shows the variation in monthly returns across the funds and the S&P 500. Funds with wider boxes and longer whiskers have greater variability, which suggests more risk.
+
+#### ANOVA Test
+
+I used an ANOVA (Analysis of Variance) test to compare the average monthly returns across all six investments at once.
+
+Instead of comparing funds one by one, ANOVA tests whether the differences in average returns are large enough to be considered meaningful, or if they are just due to normal market variation.
+
+```{r,echo=FALSE}
+anova_model <- aov(Return ~ Fund, data = returns_long)
+```
+
+The table below shows the results of the ANOVA test.
+
+```{r}
+anova_results <- summary(anova_model)[[1]]
+
+anova_table <- data.frame(
+  Source = rownames(anova_results),
+  Df = anova_results$Df,
+  "Sum of Squares" = round(anova_results$`Sum Sq`, 4),
+  "Mean Square" = round(anova_results$`Mean Sq`, 6),
+  "F Value" = round(anova_results$`F value`, 3),
+  "p-value" = round(anova_results$`Pr(>F)`, 4)
+)
+
+datatable(anova_table, options = list(dom = "t"), rownames = FALSE)
+```
+
+#### ANOVA Interpretation
+
+The p-value is 0.4614, which is greater than 0.05. Because of this, I fail to reject the null hypothesis. This means there is no statistical evidence that the average monthly returns differ across these investments, suggesting that their performance is statistically similar over this time period.
+
+#### Conclusion
+
+This analysis looked at whether mutual funds and the S&P 500 differ in their average monthly returns. While the growth chart showed visible differences over time, the ANOVA results indicated that those differences are not statistically significant.
+
+This highlights an important investing idea: just because performance looks different does not mean it is meaningfully different. The results show that long-term outcomes are driven more by consistency and compounding than by small differences in returns.
+
+### 💰 Retirement Calculator
+
+#### Practical Application: Retirement Calculator 
+
+The analysis above shows why long-term growth matters. To apply that idea, I built a retirement calculator that lets a user enter their age, savings, contributions, and expected return.
+
+This tool shows how time, contributions, and compounding work together to shape long-term outcomes. It is not meant to predict the future exactly, but to demonstrate how small changes can have a big impact over time.
+
+#### Calculator Inputs
+
+Enter your information and click **Calculate Retirement Projection** to see your result.
+
+```{r echo=FALSE}
+numericInput("age", "Current Age:", 21, min = 0)
+numericInput("retire_age", "Retirement Age:", 65, min = 1)
+numericInput("savings", "Current Savings ($):", 8000, min = 0)
+numericInput("contribution", "Annual Contribution ($):", 7000, min = 0)
+numericInput("annual_return", "Assumed Annual Return (%):", 8, min = 0, max = 20, step = 0.1)
+
+actionButton(
+  "calc",
+  "Calculate Retirement Projection",
+  style = "background-color:#2E7D32; color:white; border:none; padding:10px 15px; border-radius:8px;"
+)
+```
+
+```{r, echo=FALSE}
+retirement_projection <- eventReactive(input$calc, {
+  
+  yrs <- input$retire_age - input$age
+  
+  validate(
+    need(yrs > 0, "Retirement age must be greater than current age.")
+  )
+  
+  assumed_return <- input$annual_return / 100
+  
+  projected_balance <- 
+    input$savings * (1 + assumed_return)^yrs +
+    input$contribution * (((1 + assumed_return)^yrs - 1) / assumed_return)
+  
+  data.frame(
+    current_age = input$age,
+    retirement_age = input$retire_age,
+    current_savings = input$savings,
+    annual_contribution = input$contribution,
+    assumed_annual_return = input$annual_return,
+    years_to_invest = yrs,
+    projected_balance = round(projected_balance, 2)
+  )
+})
+```
+
+#### Projection Result
+
+```{r echo=FALSE}
+renderUI({
+  
+  if (input$calc == 0) {
+    return(
+      tags$p("Your retirement projection will appear here after you click the calculate button.")
+    )
+  }
+  
+  df <- retirement_projection()
+  
+  tags$div(
+    style = "padding:18px; border:1px solid #d9d9d9; border-radius:12px; background-color:#f8f9fa; max-width:520px;",
+    
+    tags$p(
+      style = "margin-bottom:10px;",
+      tags$b("Years to Retirement: "),
+      df$years_to_invest
+    ),
+    
+    tags$p(
+      style = "margin-bottom:0;",
+      tags$b("Projected Retirement Balance: "),
+      tags$span(
+        style = "font-size:20px; color:#2E7D32; font-weight:600;",
+        paste0("$", format(df$projected_balance, big.mark = ",", scientific = FALSE))
+      )
+    )
+  )
+})
+```
+
+This calculator reinforces the main takeaway from the analysis: long-term results are driven more by consistency and compounding than by small differences in returns.
